@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>汉字图片拼图游戏</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    
+    <!-- 配置Tailwind自定义颜色和字体 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3a86ff',
+                        secondary: '#8338ec',
+                        accent: '#fb5607',
+                        neutral: '#f1faee',
+                        success: '#38b000',
+                    },
+                    fontFamily: {
+                        sans: ['Noto Sans SC', 'sans-serif'],
+                        kai: ['KaiTi', 'STKaiti', 'SimKai', '楷体', 'serif']
+                    },
+                }
+            }
+        }
+    </script>
+    
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .puzzle-container {
+                position: relative;
+                display: inline-block;
+            }
+            .puzzle-shadow {
+                box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            }
+            .piece-border {
+                border: 1px solid rgba(255, 255, 255, 0.3);
+            }
+            .dragging {
+                opacity: 0.8;
+                transform: scale(1.05);
+                z-index: 10;
+                transition: all 0.2s ease;
+            }
+            .drop-zone-hover {
+                background-color: rgba(56, 176, 0, 0.1);
+            }
+            .completed {
+                animation: pulse 1s;
+            }
+            .full-character {
+                position: absolute;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                opacity: 0;
+                transition: opacity 0.5s ease;
+                pointer-events: none;
+            }
+            .full-character.visible {
+                opacity: 1;
+            }
+            .char-clipping {
+                position: relative;
+                overflow: hidden;
+            }
+            .char-part {
+                position: absolute;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            @keyframes pulse {
+                0% { transform: scale(1); }
+                50% { transform: scale(1.03); }
+                100% { transform: scale(1); }
+            }
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-indigo-50 to-purple-100 min-h-screen font-sans text-gray-800">
+    <div class="container mx-auto px-4 py-8 max-w-4xl">
+        <!-- 游戏标题和说明 -->
+        <header class="text-center mb-8">
+            <h1 class="text-[clamp(1.8rem,4vw,2.5rem)] font-bold text-primary mb-3">汉字图片拼图</h1>
+            <p class="text-gray-600 text-lg max-w-2xl mx-auto">将下方的汉字碎片拖到上方正确位置，组合成完整的汉字</p>
+            
+            <!-- 开始游戏按钮在界面上方 -->
+            <button id="startGameBtn" class="mt-6 bg-secondary hover:bg-primary text-white px-8 py-3 rounded-lg transition-all duration-300 whitespace-nowrap">
+                <i class="fa fa-play mr-2"></i> 开始游戏
+            </button>
+        </header>
+        
+        <!-- 游戏状态区域 -->
+        <div class="flex flex-wrap justify-between items-center mb-6 gap-4">
+            <div class="bg-white rounded-lg p-4 puzzle-shadow flex items-center">
+                <i class="fa fa-clock-o text-primary text-2xl mr-3"></i>
+                <div>
+                    <p class="text-gray-500 text-sm">用时</p>
+                    <p id="timer" class="text-2xl font-bold text-gray-800">00:00</p>
+                </div>
+            </div>
+            
+            <div class="bg-white rounded-lg p-4 puzzle-shadow flex items-center">
+                <i class="fa fa-check-circle text-success text-2xl mr-3"></i>
+                <div>
+                    <p class="text-gray-500 text-sm">已完成</p>
+                    <p id="completedCount" class="text-2xl font-bold text-gray-800">0/0</p>
+                </div>
+            </div>
+            
+            <div class="flex gap-3">
+                <button id="hintBtn" class="bg-accent hover:bg-orange-500 text-white px-5 py-3 rounded-lg transition-all duration-300 flex items-center">
+                    <i class="fa fa-lightbulb-o mr-2"></i> 提示
+                </button>
+                <button id="resetBtn" class="bg-primary hover:bg-secondary text-white px-5 py-3 rounded-lg transition-all duration-300 flex items-center">
+                    <i class="fa fa-refresh mr-2"></i> 重置
+                </button>
+            </div>
+        </div>
+        
+        <!-- 游戏主区域 -->
+        <div class="bg-white rounded-xl p-6 puzzle-shadow mb-8">
+            <!-- 目标区域 - 显示拼图框架 -->
+            <div class="flex justify-center mb-8">
+                <div id="targetArea" class="puzzle-container relative border-2 border-gray-200 rounded-lg p-1">
+                    <!-- 完整汉字显示区域 -->
+                    <div id="fullCharacter" class="full-character font-kai text-[clamp(5rem,15vw,8rem)] text-primary"></div>
+                    <!-- 拼图目标位置将通过JS动态生成 -->
+                </div>
+            </div>
+            
+            <!-- 拼图块区域 - 显示可拖拽的碎片 -->
+            <div id="piecesArea" class="grid grid-cols-3 sm:grid-cols-6 gap-4 justify-items-center">
+                <!-- 拼图块将通过JS动态生成 -->
+            </div>
+        </div>
+        
+        <!-- 自定义汉字和难度设置 -->
+        <div class="bg-white rounded-xl p-6 puzzle-shadow mb-8">
+            <h2 class="text-xl font-bold text-gray-800 mb-4">自定义练习设置</h2>
+            
+            <div class="mb-6">
+                <p class="text-gray-600 mb-3">请输入需要练习的汉字，用空格分隔（例如：你 好 中 国）</p>
+                <input 
+                    type="text" 
+                    id="customChars" 
+                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all"
+                    placeholder="输入汉字，用空格分隔"
+                    value="你 好 学 习 中 国 大 小 上 下"
+                >
+            </div>
+            
+            <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+                <div>
+                    <p class="text-gray-600 mb-2">选择拼图模式</p>
+                    <select id="difficulty" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none">
+                        <option value="2x2" selected>2×2 模式</option>
+                        <option value="2x3">2×3 模式</option>
+                        <option value="3x3">3×3 模式</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 游戏完成提示 -->
+        <div id="completionModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+            <div class="bg-white rounded-xl p-8 max-w-md w-full mx-4 text-center transform transition-all">
+                <div class="text-5xl text-success mb-4">
+                    <i class="fa fa-trophy"></i>
+                </div>
+                <h2 class="text-2xl font-bold text-gray-800 mb-2">恭喜完成！</h2>
+                <p class="text-gray-600 mb-4">你成功完成了所有汉字拼图</p>
+                <p class="text-xl mb-6">总用时: <span id="finalTime" class="font-bold text-primary">00:00</span></p>
+                <button id="playAgainBtn" class="bg-primary hover:bg-secondary text-white px-8 py-3 rounded-lg transition-all duration-300">
+                    再玩一次
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 游戏状态变量
+        const gameState = {
+            characters: [],        // 当前游戏的汉字列表
+            currentIndex: 0,       // 当前正在拼的汉字索引
+            currentChar: '',       // 当前汉字
+            pieces: [],            // 拼图块数据
+            rows: 2,               // 行数
+            cols: 2,               // 列数
+            pieceCount: 4,         // 拼图块数量
+            timer: null,           // 计时器
+            seconds: 0,            // 计时秒数
+            completedCount: 0,     // 已完成的汉字数量
+            isPlaying: false       // 游戏是否正在进行
+        };
+
+        // DOM 元素
+        const targetArea = document.getElementById('targetArea');
+        const piecesArea = document.getElementById('piecesArea');
+        const timerDisplay = document.getElementById('timer');
+        const completedCountDisplay = document.getElementById('completedCount');
+        const hintBtn = document.getElementById('hintBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const startGameBtn = document.getElementById('startGameBtn');
+        const customCharsInput = document.getElementById('customChars');
+        const difficultySelect = document.getElementById('difficulty');
+        const completionModal = document.getElementById('completionModal');
+        const finalTimeDisplay = document.getElementById('finalTime');
+        const playAgainBtn = document.getElementById('playAgainBtn');
+        const fullCharacter = document.getElementById('fullCharacter');
+
+        // 初始化事件监听
+        function initEventListeners() {
+            startGameBtn.addEventListener('click', startGame);
+            resetBtn.addEventListener('click', resetGame);
+            hintBtn.addEventListener('click', showHint);
+            playAgainBtn.addEventListener('click', () => {
+                completionModal.classList.add('hidden');
+                resetGame();
+                startGame();
+            });
+        }
+
+        // 更新难度设置
+        function updateDifficulty() {
+            const value = difficultySelect.value;
+            switch(value) {
+                case '2x2':
+                    gameState.rows = 2;
+                    gameState.cols = 2;
+                    gameState.pieceCount = 4;
+                    break;
+                case '2x3':
+                    gameState.rows = 2;
+                    gameState.cols = 3;
+                    gameState.pieceCount = 6;
+                    break;
+                case '3x3':
+                    gameState.rows = 3;
+                    gameState.cols = 3;
+                    gameState.pieceCount = 9;
+                    break;
+            }
+        }
+
+        // 开始游戏
+        function startGame() {
+            // 获取用户输入的汉字
+            const input = customCharsInput.value.trim();
+            if (!input) {
+                alert('请输入汉字');
+                return;
+            }
+            
+            // 处理输入，按空格分割
+            const inputChars = input.split(/\s+/).filter(char => char.length > 0);
+            
+            // 至少需要1个汉字才能开始游戏
+            if (inputChars.length < 1) {
+                alert('请至少输入1个汉字');
+                return;
+            }
+            
+            // 更新难度设置
+            updateDifficulty();
+            
+            // 重置游戏状态
+            resetGameState();
+            
+            // 设置游戏汉字
+            gameState.characters = inputChars;
+            gameState.completedCount = 0;
+            updateCompletedDisplay();
+            
+            // 开始第一个汉字
+            loadCharacter(0);
+            
+            // 开始计时
+            startTimer();
+            
+            // 设置游戏状态
+            gameState.isPlaying = true;
+        }
+
+        // 加载指定索引的汉字
+        function loadCharacter(index) {
+            if (index >= gameState.characters.length) {
+                // 所有汉字都完成了
+                endGame();
+                return;
+            }
+            
+            // 更新当前索引和汉字
+            gameState.currentIndex = index;
+            gameState.currentChar = gameState.characters[index];
+            
+            // 设置完整汉字（初始隐藏）
+            fullCharacter.textContent = gameState.currentChar;
+            fullCharacter.classList.remove('visible');
+            
+            // 生成拼图块 - 每个块只显示汉字的一部分
+            generatePuzzlePieces();
+            
+            // 渲染游戏区域
+            renderPuzzle();
+        }
+
+        // 生成拼图块数据 - 每个块对应汉字的不同部分
+        function generatePuzzlePieces() {
+            gameState.pieces = [];
+            const totalPieces = gameState.pieceCount;
+            
+            // 创建拼图块数据 - 每个块对应汉字的一个切割部分
+            for (let i = 0; i < totalPieces; i++) {
+                const row = Math.floor(i / gameState.cols);
+                const col = i % gameState.cols;
+                
+                gameState.pieces.push({
+                    id: `piece-${i}`,
+                    index: i,
+                    row: row,
+                    col: col,
+                    char: gameState.currentChar,
+                    placed: false
+                });
+            }
+            
+            // 打乱拼图块顺序
+            gameState.pieces.sort(() => Math.random() - 0.5);
+        }
+
+        // 渲染拼图
+        function renderPuzzle() {
+            // 清空区域
+            targetArea.innerHTML = '';
+            piecesArea.innerHTML = '';
+            
+            // 重新添加完整汉字容器
+            const fullCharContainer = document.createElement('div');
+            fullCharContainer.id = 'fullCharacter';
+            fullCharContainer.className = 'full-character font-kai text-[clamp(5rem,15vw,8rem)] text-primary';
+            fullCharContainer.textContent = gameState.currentChar;
+            targetArea.appendChild(fullCharContainer);
+            
+            const totalPieces = gameState.pieceCount;
+            
+            // 根据不同模式设置目标区域尺寸和比例
+            let puzzleWidth, puzzleHeight;
+            const baseSize = Math.min(300, window.innerWidth - 80);
+            
+            if (gameState.rows === 2 && gameState.cols === 2) {
+                // 2×2 正方形
+                puzzleWidth = baseSize;
+                puzzleHeight = baseSize;
+            } else if (gameState.rows === 2 && gameState.cols === 3) {
+                // 2×3 长方形
+                puzzleWidth = baseSize * 1.3;
+                puzzleHeight = baseSize * 0.85;
+            } else {
+                // 3×3 正方形
+                puzzleWidth = baseSize;
+                puzzleHeight = baseSize;
+            }
+            
+            targetArea.style.width = `${puzzleWidth}px`;
+            targetArea.style.height = `${puzzleHeight}px`;
+            
+            // 计算每个拼图块的大小
+            const pieceWidth = puzzleWidth / gameState.cols;
+            const pieceHeight = puzzleHeight / gameState.rows;
+            
+            // 创建目标位置（拼图框架）
+            for (let i = 0; i < totalPieces; i++) {
+                const row = Math.floor(i / gameState.cols);
+                const col = i % gameState.cols;
+                
+                const targetCell = document.createElement('div');
+                targetCell.id = `target-${i}`;
+                targetCell.className = 'absolute border border-dashed border-gray-300 transition-all';
+                targetCell.style.width = `${pieceWidth}px`;
+                targetCell.style.height = `${pieceHeight}px`;
+                targetCell.style.left = `${col * pieceWidth}px`;
+                targetCell.style.top = `${row * pieceHeight}px`;
+                targetCell.setAttribute('data-index', i);
+                
+                // 添加拖放事件
+                targetCell.addEventListener('dragover', handleDragOver);
+                targetCell.addEventListener('dragenter', handleDragEnter);
+                targetCell.addEventListener('dragleave', handleDragLeave);
+                targetCell.addEventListener('drop', handleDrop);
+                
+                targetArea.appendChild(targetCell);
+            }
+            
+            // 调整拼图块区域的网格布局
+            if (totalPieces === 4) {
+                piecesArea.className = 'grid grid-cols-2 sm:grid-cols-4 gap-4 justify-items-center';
+            } else if (totalPieces === 6) {
+                piecesArea.className = 'grid grid-cols-3 sm:grid-cols-6 gap-4 justify-items-center';
+            } else {
+                piecesArea.className = 'grid grid-cols-3 gap-4 justify-items-center';
+            }
+            
+            // 创建拼图块 - 每个块只显示汉字的一部分
+            gameState.pieces.forEach(piece => {
+                // 创建切割容器 - 标准方块
+                const pieceContainer = document.createElement('div');
+                pieceContainer.id = piece.id;
+                pieceContainer.className = 'piece char-clipping bg-primary text-white rounded-lg cursor-move puzzle-shadow transition-all hover:bg-secondary piece-border overflow-hidden';
+                pieceContainer.style.width = `${pieceWidth}px`;
+                pieceContainer.style.height = `${pieceHeight}px`;
+                pieceContainer.setAttribute('draggable', 'true');
+                pieceContainer.setAttribute('data-index', piece.index);
+                
+                // 创建汉字部分元素 - 只显示汉字的一部分
+                const charPart = document.createElement('div');
+                charPart.className = 'char-part font-kai';
+                charPart.textContent = piece.char;
+                
+                // 根据拼图总尺寸计算合适的汉字大小
+                const fontSize = Math.min(puzzleWidth, puzzleHeight) * 0.85;
+                charPart.style.fontSize = `${fontSize}px`;
+                
+                // 计算汉字容器大小（足够大以包含整个汉字）
+                charPart.style.width = `${puzzleWidth}px`;
+                charPart.style.height = `${puzzleHeight}px`;
+                
+                // 根据当前块的位置计算偏移量，确保拼合后显示完整汉字
+                const translateX = -piece.col * pieceWidth;
+                const translateY = -piece.row * pieceHeight;
+                
+                charPart.style.transform = `translate(${translateX}px, ${translateY}px)`;
+                
+                // 移除复杂切割路径，使用标准方块切割
+                pieceContainer.style.clipPath = 'none';
+                pieceContainer.style.webkitClipPath = 'none';
+                
+                // 添加拖放事件
+                pieceContainer.addEventListener('dragstart', handleDragStart);
+                pieceContainer.addEventListener('dragend', handleDragEnd);
+                
+                // 组合元素
+                pieceContainer.appendChild(charPart);
+                piecesArea.appendChild(pieceContainer);
+            });
+        }
+
+        // 重置游戏状态
+        function resetGameState() {
+            // 清空区域
+            targetArea.innerHTML = '';
+            piecesArea.innerHTML = '';
+            
+            // 重置计时器
+            if (gameState.timer) {
+                clearInterval(gameState.timer);
+                gameState.timer = null;
+            }
+            gameState.seconds = 0;
+            timerDisplay.textContent = '00:00';
+            
+            // 重置游戏变量
+            gameState.characters = [];
+            gameState.currentIndex = 0;
+            gameState.currentChar = '';
+            gameState.pieces = [];
+            gameState.completedCount = 0;
+            updateCompletedDisplay();
+            
+            // 隐藏完成提示
+            completionModal.classList.add('hidden');
+        }
+
+        // 重置游戏
+        function resetGame() {
+            gameState.isPlaying = false;
+            resetGameState();
+        }
+
+        // 拖放事件处理函数
+        function handleDragStart(e) {
+            e.dataTransfer.setData('text/plain', this.getAttribute('data-index'));
+            this.classList.add('dragging');
+        }
+
+        function handleDragEnd() {
+            this.classList.remove('dragging');
+            
+            // 移除所有目标区域的hover类
+            document.querySelectorAll('[id^="target-"]').forEach(cell => {
+                cell.classList.remove('drop-zone-hover');
+            });
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault(); // 允许放置
+        }
+
+        function handleDragEnter(e) {
+            e.preventDefault();
+            if (!this.classList.contains('completed') && !this.firstChild) {
+                this.classList.add('drop-zone-hover');
+            }
+        }
+
+        function handleDragLeave() {
+            this.classList.remove('drop-zone-hover');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            this.classList.remove('drop-zone-hover');
+            
+            // 如果已经完成或已有内容，则不处理
+            if (this.classList.contains('completed') || this.firstChild) {
+                return;
+            }
+            
+            const pieceIndex = e.dataTransfer.getData('text/plain');
+            const targetIndex = this.getAttribute('data-index');
+            
+            // 检查是否正确
+            if (pieceIndex === targetIndex) {
+                // 找到对应的拼图块并移动到目标位置
+                const piece = document.getElementById(`piece-${pieceIndex}`);
+                if (piece) {
+                    // 克隆拼图块并放置到目标位置
+                    const clonedPiece = piece.cloneNode(true);
+                    clonedPiece.id = `placed-${pieceIndex}`;
+                    clonedPiece.classList.remove('dragging', 'cursor-move');
+                    clonedPiece.setAttribute('draggable', 'false');
+                    
+                    // 清除拖放事件
+                    clonedPiece.removeEventListener('dragstart', handleDragStart);
+                    clonedPiece.removeEventListener('dragend', handleDragEnd);
+                    
+                    // 设置位置为目标容器的中心
+                    clonedPiece.style.position = 'absolute';
+                    clonedPiece.style.left = '0';
+                    clonedPiece.style.top = '0';
+                    clonedPiece.style.margin = '0';
+                    
+                    this.appendChild(clonedPiece);
+                    this.classList.add('completed', 'border-success');
+                    
+                    // 隐藏原始拼图块
+                    piece.classList.add('hidden');
+                    
+                    // 检查是否完成当前汉字的所有拼图
+                    const allCompleted = document.querySelectorAll('[id^="target-"]:not(.completed)').length === 0;
+                    
+                    if (allCompleted) {
+                        // 显示完整汉字
+                        document.getElementById('fullCharacter').classList.add('visible');
+                        
+                        // 延迟一小段时间，让用户看到完整汉字
+                        setTimeout(() => {
+                            targetArea.classList.add('completed');
+                            setTimeout(() => {
+                                gameState.completedCount++;
+                                updateCompletedDisplay();
+                                // 加载下一个汉字
+                                loadCharacter(gameState.currentIndex + 1);
+                            }, 1000);
+                        }, 500);
+                    }
+                }
+            } else {
+                // 错误的放置，显示错误提示
+                this.classList.add('border-red-400', 'bg-red-50');
+                setTimeout(() => {
+                    this.classList.remove('border-red-400', 'bg-red-50');
+                }, 800);
+            }
+        }
+
+        // 开始计时器
+        function startTimer() {
+            gameState.timer = setInterval(() => {
+                gameState.seconds++;
+                updateTimerDisplay();
+            }, 1000);
+        }
+
+        // 更新计时器显示
+        function updateTimerDisplay() {
+            const minutes = Math.floor(gameState.seconds / 60);
+            const seconds = gameState.seconds % 60;
+            timerDisplay.textContent = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+        }
+
+        // 更新已完成计数显示
+        function updateCompletedDisplay() {
+            completedCountDisplay.textContent = `${gameState.completedCount}/${gameState.characters.length}`;
+        }
+
+        // 显示提示
+        function showHint() {
+            if (!gameState.isPlaying) return;
+            
+            // 找到第一个未完成的目标位置
+            const incompleteTargets = document.querySelectorAll('[id^="target-"]:not(.completed):empty');
+            if (incompleteTargets.length === 0) return;
+            
+            const firstTarget = incompleteTargets[0];
+            const targetIndex = firstTarget.getAttribute('data-index');
+            
+            // 高亮显示目标位置
+            firstTarget.classList.add('border-yellow-500', 'bg-yellow-50');
+            
+            // 高亮显示对应的拼图块
+            const matchingPiece = document.querySelector(`.piece[data-index="${targetIndex}"]:not(.hidden)`);
+            
+            if (matchingPiece) {
+                matchingPiece.classList.add('bg-yellow-500');
+                
+                // 3秒后移除高亮
+                setTimeout(() => {
+                    firstTarget.classList.remove('border-yellow-500', 'bg-yellow-50');
+                    if (matchingPiece) {
+                        matchingPiece.classList.remove('bg-yellow-500');
+                    }
+                }, 3000);
+            }
+        }
+
+        // 结束游戏
+        function endGame() {
+            // 停止计时器
+            clearInterval(gameState.timer);
+            gameState.isPlaying = false;
+            
+            // 显示完成提示
+            finalTimeDisplay.textContent = timerDisplay.textContent;
+            completionModal.classList.remove('hidden');
+        }
+
+        // 初始化游戏
+        function init() {
+            initEventListeners();
+        }
+
+        // 页面加载完成后初始化游戏
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
